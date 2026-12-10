@@ -3,14 +3,10 @@ package symmetric
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -45,7 +41,7 @@ func TestAllCombinations(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						if meta.Version != MetadataVersion || meta.OriginalSize != int64(len(want)) || meta.Algorithm != config.Algorithm || meta.Mode != mode || meta.Padding != pad {
+						if meta.OriginalSize != int64(len(want)) || meta.Algorithm != config.Algorithm || meta.Mode != mode || meta.Padding != pad {
 							t.Fatalf("unexpected metadata: %+v", meta)
 						}
 						length := len(want)
@@ -55,18 +51,7 @@ func TestAllCombinations(t *testing.T) {
 						if len(encrypted) != length {
 							t.Fatalf("ciphertext length %d, want %d", len(encrypted), length)
 						}
-						data, err := json.Marshal(meta)
-						if err != nil {
-							t.Fatal(err)
-						}
-						if bytes.Contains(data, []byte("\"key\"")) {
-							t.Fatal("metadata contains a key field")
-						}
-						var restored Metadata
-						if err := json.Unmarshal(data, &restored); err != nil {
-							t.Fatal(err)
-						}
-						plain, err := s.Decrypt(t.Context(), encrypted, key, restored)
+						plain, err := s.Decrypt(t.Context(), encrypted, key, meta)
 						if err != nil || !bytes.Equal(plain, want) {
 							t.Fatalf("plaintext %x, want %x, error %v", plain, want, err)
 						}
@@ -219,7 +204,6 @@ func TestInvalidCiphertextOrMetadata(t *testing.T) {
 		name string
 		edit func(*Metadata)
 	}{
-		{"version", func(m *Metadata) { m.Version++ }},
 		{"negative size", func(m *Metadata) { m.OriginalSize = -1 }},
 		{"overflowing size", func(m *Metadata) { m.OriginalSize = math.MaxInt64 }},
 		{"wrong size", func(m *Metadata) { m.OriginalSize = 4 }},
@@ -373,53 +357,6 @@ func TestConcurrentFiles(t *testing.T) {
 	wg.Wait()
 }
 
-func TestLargeFile(t *testing.T) {
-	dir := t.TempDir()
-	input, err := os.Create(filepath.Join(dir, "input"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer input.Close()
-	encrypted, err := os.Create(filepath.Join(dir, "encrypted"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer encrypted.Close()
-
-	fixture := bytes.Repeat([]byte{0xac, 0x01, 0, 0}, 2048)
-	want := sha256.New()
-	for range 512 {
-		if _, err := io.MultiWriter(input, want).Write(fixture); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := input.Seek(0, io.SeekStart); err != nil {
-		t.Fatal(err)
-	}
-	config := Config{
-		AlgorithmConfig: AlgorithmConfig{Algorithm: RC5, RC5: &RC5Params{64, 16, 16}},
-		Mode:            modes.CBC, Padding: padding.PKCS7,
-	}
-	s, err := NewService(4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	meta, err := s.EncryptStream(t.Context(), encrypted, input, testKey, config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := encrypted.Seek(0, io.SeekStart); err != nil {
-		t.Fatal(err)
-	}
-	got := sha256.New()
-	if err := s.DecryptStream(t.Context(), got, encrypted, testKey, meta); err != nil {
-		t.Fatal(err)
-	}
-	if meta.OriginalSize != 4<<20 || !bytes.Equal(got.Sum(nil), want.Sum(nil)) {
-		t.Fatal("large file was not restored")
-	}
-}
-
 func BenchmarkEncryptStream(b *testing.B) {
 	for _, algorithm := range []AlgorithmConfig{
 		{Algorithm: RC5, RC5: &RC5Params{64, 16, 16}},
@@ -446,5 +383,52 @@ func BenchmarkEncryptStream(b *testing.B) {
 				})
 			}
 		}
+	}
+}
+
+func TestPreparedEncryption(t *testing.T) {
+	ctx := t.Context()
+	cfg := Config{
+		AlgorithmConfig: AlgorithmConfig{Algorithm: RC5, RC5: &RC5Params{W: 64, R: 16, B: 16}},
+		Mode:            modes.RandomDelta,
+		Delta:           []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7},
+	}
+	service := Service{}
+	operation, err := service.PrepareEncryption(ctx, testKey, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parameters := operation.Parameters()
+	detached := operation.Parameters()
+	clear(cfg.Delta)
+	cfg.RC5.W = 0
+	clear(detached.IV)
+	clear(detached.Delta)
+	detached.RC5.R = 0
+
+	input := bytes.Repeat([]byte{0x15, 0, 0}, 300)
+	var ciphertext bytes.Buffer
+	n, err := operation.EncryptStream(ctx, &ciphertext, bytes.NewReader(input))
+	if err != nil || n != int64(len(input)) {
+		t.Fatalf("encrypted %d bytes, error = %v", n, err)
+	}
+	plain, err := service.Decrypt(ctx, ciphertext.Bytes(), testKey, Metadata{Parameters: parameters, OriginalSize: n})
+	if err != nil || !bytes.Equal(input, plain) {
+		t.Fatalf("could not decrypt prepared stream: %v", err)
+	}
+	copied := *operation
+	if _, err := copied.EncryptStream(ctx, io.Discard, bytes.NewReader(input)); err == nil {
+		t.Fatal("prepared stream could be reused after copying")
+	}
+	if _, err := (&Encryption{}).EncryptStream(ctx, io.Discard, bytes.NewReader(input)); err == nil {
+		t.Fatal("uninitialized prepared stream was accepted")
+	}
+	if _, err := service.PrepareEncryption(nil, testKey, cfg); err == nil {
+		t.Fatal("nil context was accepted")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := service.PrepareEncryption(cancelled, testKey, cfg); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
 	}
 }

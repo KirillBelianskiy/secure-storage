@@ -16,49 +16,56 @@ func (s Service) EncryptStream(ctx context.Context, dst io.Writer, src io.Reader
 	if err := validateIO(ctx, dst, src); err != nil {
 		return Metadata{}, err
 	}
-	if err := validateModes(config.Mode, config.Padding); err != nil {
-		return Metadata{}, err
-	}
-	block, err := config.newBlock(key)
+	operation, err := s.PrepareEncryption(ctx, key, config)
 	if err != nil {
 		return Metadata{}, err
 	}
-	size := block.BlockSize()
-	metadata, err := newMetadata(config, size)
+	size, err := operation.EncryptStream(ctx, dst, src)
 	if err != nil {
 		return Metadata{}, err
 	}
-	processor, err := s.newProcessor(block, metadata)
-	if err != nil {
-		return Metadata{}, err
+	return Metadata{Parameters: operation.Parameters(), OriginalSize: size}, nil
+}
+
+// EncryptStream consumes the prepared operation and returns the plaintext size.
+// On error, the caller must discard any ciphertext it has already received.
+func (e *Encryption) EncryptStream(ctx context.Context, dst io.Writer, src io.Reader) (int64, error) {
+	if err := validateIO(ctx, dst, src); err != nil {
+		return 0, err
 	}
+	if e.processor == nil || !e.started.CompareAndSwap(false, true) {
+		return 0, errors.New("encryption stream is uninitialized or already used")
+	}
+	config := e.parameters.Config
+	var originalSize int64
 
 	buffer := make([]byte, chunkSize)
 	for {
 		n, readErr := readChunk(ctx, src, buffer)
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return Metadata{}, fmt.Errorf("read plaintext: %w", readErr)
+			return 0, fmt.Errorf("read plaintext: %w", readErr)
 		}
-		if int64(n) > math.MaxInt64-metadata.OriginalSize {
-			return Metadata{}, errors.New("plaintext size exceeds metadata limit")
+		if int64(n) > math.MaxInt64-originalSize {
+			return 0, errors.New("plaintext size exceeds metadata limit")
 		}
-		metadata.OriginalSize += int64(n)
+		originalSize += int64(n)
 		input := buffer[:n]
 		if readErr != nil && config.Mode.RequiresFullBlocks() {
-			input, err = padding.Pad(input, size, config.Padding)
+			var err error
+			input, err = padding.Pad(input, e.blockSize, config.Padding)
 			if err != nil {
-				return Metadata{}, err
+				return 0, err
 			}
 		}
-		output, err := processor.TransformContext(ctx, input, false)
+		output, err := e.processor.TransformContext(ctx, input, false)
 		if err != nil {
-			return Metadata{}, err
+			return 0, err
 		}
 		if err := writeChunk(ctx, dst, output); err != nil {
-			return Metadata{}, fmt.Errorf("write ciphertext: %w", err)
+			return 0, fmt.Errorf("write ciphertext: %w", err)
 		}
 		if readErr != nil {
-			return metadata, nil
+			return originalSize, nil
 		}
 	}
 }
@@ -67,8 +74,8 @@ func (s Service) DecryptStream(ctx context.Context, dst io.Writer, src io.Reader
 	if err := validateIO(ctx, dst, src); err != nil {
 		return err
 	}
-	if metadata.Version != MetadataVersion || metadata.OriginalSize < 0 {
-		return errors.New("invalid metadata version or original size")
+	if metadata.OriginalSize < 0 {
+		return errors.New("invalid original size")
 	}
 	if err := validateModes(metadata.Mode, metadata.Padding); err != nil {
 		return err
@@ -78,7 +85,7 @@ func (s Service) DecryptStream(ctx context.Context, dst io.Writer, src io.Reader
 		return err
 	}
 	size := block.BlockSize()
-	processor, err := s.newProcessor(block, metadata)
+	processor, err := s.newProcessor(block, metadata.Parameters)
 	if err != nil {
 		return err
 	}

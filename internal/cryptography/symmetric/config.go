@@ -19,33 +19,36 @@ const (
 )
 
 type RC5Params struct {
-	W int `json:"w"`
-	R int `json:"r"`
-	B int `json:"b"`
+	W int
+	R int
+	B int
 }
 
 type AlgorithmConfig struct {
-	Algorithm Algorithm  `json:"algorithm"`
-	RC5       *RC5Params `json:"rc5,omitempty"`
+	Algorithm Algorithm
+	RC5       *RC5Params
 }
+
+type Mode = modes.Mode
+type Padding = padding.Mode
 
 type Config struct {
 	AlgorithmConfig
-	Mode    modes.Mode
-	Padding padding.Mode
+	Mode    Mode
+	Padding Padding
 	Delta   []byte
 }
 
-const MetadataVersion = 1
+// Parameters contains the public parameters required to initialize a stream.
+type Parameters struct {
+	Config
+	IV []byte
+}
 
+// Metadata combines the stream parameters and the number of plaintext bytes.
 type Metadata struct {
-	Version int `json:"version"`
-	AlgorithmConfig
-	Mode         modes.Mode   `json:"mode"`
-	Padding      padding.Mode `json:"padding"`
-	IV           []byte       `json:"iv,omitempty"`
-	Delta        []byte       `json:"delta,omitempty"`
-	OriginalSize int64        `json:"original_size"`
+	Parameters
+	OriginalSize int64
 }
 
 func (c AlgorithmConfig) newBlock(key []byte) (cipher.Block, error) {

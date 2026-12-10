@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"sync/atomic"
 
 	"github.com/KirillBelianskiy/secure-storage/internal/cryptography/modes"
 )
@@ -39,39 +40,82 @@ func (s Service) Decrypt(ctx context.Context, ciphertext, key []byte, metadata M
 	return dst.Bytes(), nil
 }
 
-func (s Service) newProcessor(block cipher.Block, metadata Metadata) (*modes.BlockModeProcessor, error) {
-	return modes.NewProcessorWithOptions(block, metadata.Mode, metadata.IV, metadata.Delta, modes.Options{
+func (s Service) newProcessor(block cipher.Block, parameters Parameters) (*modes.BlockModeProcessor, error) {
+	return modes.NewProcessorWithOptions(block, parameters.Mode, parameters.IV, parameters.Delta, modes.Options{
 		Workers: s.workers, ConcurrentBlock: true,
 	})
 }
 
-func newMetadata(config Config, size int) (Metadata, error) {
-	metadata := Metadata{
-		Version: MetadataVersion, AlgorithmConfig: config.AlgorithmConfig,
-		Mode: config.Mode, Padding: config.Padding, Delta: bytes.Clone(config.Delta),
+// Encryption is a prepared, single-use encryption stream. Its parameters
+// are available before reading plaintext, so callers can transmit them first.
+type Encryption struct {
+	parameters Parameters
+	processor  *modes.BlockModeProcessor
+	blockSize  int
+	started    *atomic.Bool
+}
+
+func (s Service) PrepareEncryption(ctx context.Context, key []byte, config Config) (*Encryption, error) {
+	if ctx == nil {
+		return nil, errors.New("context is required")
 	}
-	if config.RC5 != nil {
-		params := *config.RC5
-		metadata.RC5 = &params
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	if err := validateModes(config.Mode, config.Padding); err != nil {
+		return nil, err
+	}
+	block, err := config.newBlock(key)
+	if err != nil {
+		return nil, err
+	}
+	size := block.BlockSize()
+	parameters, err := newParameters(config, size)
+	if err != nil {
+		return nil, err
+	}
+	processor, err := s.newProcessor(block, parameters)
+	if err != nil {
+		return nil, err
+	}
+	return &Encryption{parameters: parameters, processor: processor, blockSize: size, started: new(atomic.Bool)}, nil
+}
+
+// Parameters returns a copy independent of the prepared stream.
+func (e *Encryption) Parameters() Parameters {
+	return e.parameters.clone()
+}
+
+func (p Parameters) clone() Parameters {
+	p.IV = bytes.Clone(p.IV)
+	p.Delta = bytes.Clone(p.Delta)
+	if p.RC5 != nil {
+		params := *p.RC5
+		p.RC5 = &params
+	}
+	return p
+}
+
+func newParameters(config Config, size int) (Parameters, error) {
+	parameters := (Parameters{Config: config}).clone()
 	if config.Mode != modes.ECB {
-		metadata.IV = make([]byte, size)
-		if _, err := io.ReadFull(rand.Reader, metadata.IV); err != nil {
-			return Metadata{}, err
+		parameters.IV = make([]byte, size)
+		if _, err := io.ReadFull(rand.Reader, parameters.IV); err != nil {
+			return Parameters{}, err
 		}
 	}
 	if config.Mode == modes.CTR || config.Mode == modes.RandomDelta {
-		metadata.IV[0] &= 0x7f
+		parameters.IV[0] &= 0x7f
 	}
-	if config.Mode == modes.RandomDelta && len(metadata.Delta) == 0 {
-		metadata.Delta = make([]byte, size)
+	if config.Mode == modes.RandomDelta && len(parameters.Delta) == 0 {
+		parameters.Delta = make([]byte, size)
 		var random [1]byte
 		if _, err := io.ReadFull(rand.Reader, random[:]); err != nil {
-			return Metadata{}, err
+			return Parameters{}, err
 		}
-		metadata.Delta[size-1] = (random[0] & 0x0f) + 1
+		parameters.Delta[size-1] = (random[0] & 0x0f) + 1
 	}
-	return metadata, nil
+	return parameters, nil
 }
 
 func validateIO(ctx context.Context, dst io.Writer, src io.Reader) error {
