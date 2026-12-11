@@ -39,13 +39,11 @@ type Config struct {
 	Delta   []byte
 }
 
-// Parameters contains the public parameters required to initialize a stream.
 type Parameters struct {
 	Config
 	IV []byte
 }
 
-// Metadata combines the stream parameters and the number of plaintext bytes.
 type Metadata struct {
 	Parameters
 	OriginalSize int64

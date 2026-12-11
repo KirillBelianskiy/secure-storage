@@ -27,8 +27,6 @@ func (s Service) EncryptStream(ctx context.Context, dst io.Writer, src io.Reader
 	return Metadata{Parameters: operation.Parameters(), OriginalSize: size}, nil
 }
 
-// EncryptStream consumes the prepared operation and returns the plaintext size.
-// On error, the caller must discard any ciphertext it has already received.
 func (e *Encryption) EncryptStream(ctx context.Context, dst io.Writer, src io.Reader) (int64, error) {
 	if err := validateIO(ctx, dst, src); err != nil {
 		return 0, err

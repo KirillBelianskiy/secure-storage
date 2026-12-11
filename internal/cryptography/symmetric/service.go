@@ -46,8 +46,6 @@ func (s Service) newProcessor(block cipher.Block, parameters Parameters) (*modes
 	})
 }
 
-// Encryption is a prepared, single-use encryption stream. Its parameters
-// are available before reading plaintext, so callers can transmit them first.
 type Encryption struct {
 	parameters Parameters
 	processor  *modes.BlockModeProcessor
@@ -81,7 +79,6 @@ func (s Service) PrepareEncryption(ctx context.Context, key []byte, config Confi
 	return &Encryption{parameters: parameters, processor: processor, blockSize: size, started: new(atomic.Bool)}, nil
 }
 
-// Parameters returns a copy independent of the prepared stream.
 func (e *Encryption) Parameters() Parameters {
 	return e.parameters.clone()
 }
