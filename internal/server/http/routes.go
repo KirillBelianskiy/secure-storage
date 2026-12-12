@@ -30,6 +30,8 @@ func NewHandler(auth *identity.AuthService, files *files.Service, log *slog.Logg
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/auth/register", a.register)
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
+	mux.Handle("POST /api/v1/auth/logout", middleware.Authenticate(auth, a.writeError, http.HandlerFunc(a.logout)))
+	mux.HandleFunc("/api/v1/auth/logout", methodNotAllowed("POST"))
 	mux.Handle("POST /api/v1/files", middleware.Authenticate(auth, a.writeError, http.HandlerFunc(a.upload)))
 	mux.Handle("GET /api/v1/files", middleware.Authenticate(auth, a.writeError, http.HandlerFunc(a.list)))
 	mux.Handle("GET /api/v1/files/{id}", middleware.Authenticate(auth, a.writeError, http.HandlerFunc(a.download)))

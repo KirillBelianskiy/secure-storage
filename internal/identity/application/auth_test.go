@@ -53,11 +53,11 @@ func TestAuthAndRepositories(t *testing.T) {
 	if _, err := service.Register(ctx, user.Login, "password"); !errors.Is(err, domain.ErrLoginTaken) {
 		t.Fatal(err)
 	}
-	byID, err := service.users.GetByID(ctx, user.ID)
-	if err != nil || byID.Login != user.Login || byID.PasswordHash == "password" || !byID.CreatedAt.Equal(user.CreatedAt) {
-		t.Fatalf("lookup by ID: %+v, %v", byID, err)
+	stored, err := service.users.GetByLogin(ctx, user.Login)
+	if err != nil || stored.ID != user.ID || stored.Login != user.Login || stored.PasswordHash == "" || stored.PasswordHash == "password" || !stored.CreatedAt.Equal(user.CreatedAt) {
+		t.Fatalf("lookup by login: %+v, %v", stored, err)
 	}
-	if _, err := service.users.GetByID(ctx, -1); !errors.Is(err, domain.ErrUserNotFound) {
+	if _, err := service.users.GetByLogin(ctx, "missing-user"); !errors.Is(err, domain.ErrUserNotFound) {
 		t.Fatal(err)
 	}
 	for _, attempt := range [][2]string{{user.Login, "wrong"}, {"unknown123", "password"}, {"", ""}} {
@@ -69,7 +69,7 @@ func TestAuthAndRepositories(t *testing.T) {
 	if err != nil || login.Token == "" || !login.ExpiresAt.After(time.Now()) {
 		t.Fatalf("login: %v", err)
 	}
-	hash := security.HashToken(login.Token)
+	hash := service.credentials.HashToken(login.Token)
 	session, err := service.sessions.GetByTokenHash(ctx, hash)
 	if err != nil || session.TokenHash != hash || !session.ExpiresAt.Equal(login.ExpiresAt) {
 		t.Fatalf("session: %+v, %v", session, err)

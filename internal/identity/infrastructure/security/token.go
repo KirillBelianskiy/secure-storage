@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 )
 
-func GenerateToken() (string, error) {
+func (Credentials) GenerateToken() (string, error) {
 	random := make([]byte, 32)
 
 	_, err := rand.Read(random)
@@ -18,7 +18,7 @@ func GenerateToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(random), nil
 }
 
-func HashToken(token string) string {
+func (Credentials) HashToken(token string) string {
 	hash := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(hash[:])
 }

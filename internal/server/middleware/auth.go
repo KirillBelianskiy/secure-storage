@@ -9,6 +9,12 @@ import (
 )
 
 type userIDKey struct{}
+type tokenKey struct{}
+
+func Token(ctx context.Context) string {
+	token, _ := ctx.Value(tokenKey{}).(string)
+	return token
+}
 
 func UserID(ctx context.Context) int64 {
 	id, _ := ctx.Value(userIDKey{}).(int64)
@@ -38,6 +44,7 @@ func Authenticate(auth authenticator, reject func(http.ResponseWriter, *http.Req
 			return
 		}
 		ctx := context.WithValue(r.Context(), userIDKey{}, id)
+		ctx = context.WithValue(ctx, tokenKey{}, token)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

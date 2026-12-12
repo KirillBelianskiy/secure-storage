@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/KirillBelianskiy/secure-storage/internal/server/middleware"
 	"io"
 	"mime"
 	"net/http"
@@ -64,4 +65,12 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, protocol.LoginResponse{Token: session.Token, ExpiresAt: session.ExpiresAt})
+}
+
+func (a *api) logout(w http.ResponseWriter, r *http.Request) {
+	if err := a.auth.Logout(r.Context(), middleware.Token(r.Context())); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

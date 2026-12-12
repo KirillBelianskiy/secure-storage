@@ -127,3 +127,11 @@ func (s *AuthService) Authenticate(ctx context.Context, token string) (int64, er
 		return session.UserID, nil
 	}
 }
+
+func (s *AuthService) Logout(ctx context.Context, token string) error {
+	err := s.sessions.Delete(ctx, s.credentials.HashToken(token))
+	if errors.Is(err, domain.ErrSessionNotFound) {
+		return ErrUnauthenticated
+	}
+	return err
+}

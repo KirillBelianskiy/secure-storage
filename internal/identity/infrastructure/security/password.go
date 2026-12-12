@@ -19,7 +19,10 @@ const (
 	parallelism = 1
 )
 
-func HashPassword(password string) (string, error) {
+// Credentials implements password hashing and session token generation.
+type Credentials struct{}
+
+func (Credentials) HashPassword(password string) (string, error) {
 	salt := make([]byte, saltLength)
 
 	_, err := rand.Read(salt)
@@ -52,7 +55,7 @@ func HashPassword(password string) (string, error) {
 	return result, nil
 }
 
-func VerifyPassword(password, passwordHash string) (bool, error) {
+func (Credentials) VerifyPassword(password, passwordHash string) (bool, error) {
 	parts := strings.Split(passwordHash, "$")
 
 	if len(parts) != 6 || parts[0] != "" {

@@ -37,15 +37,8 @@ func (r *UserRepository) Create(ctx context.Context, user *domain.User) error {
 	return nil
 }
 
-func (r *UserRepository) GetByID(ctx context.Context, id int64) (*domain.User, error) {
-	return scanUser(r.db.QueryRowContext(ctx, "SELECT id, login, password_hash, created_at FROM users WHERE id = ?", id))
-}
-
 func (r *UserRepository) GetByLogin(ctx context.Context, login string) (*domain.User, error) {
-	return scanUser(r.db.QueryRowContext(ctx, "SELECT id, login, password_hash, created_at FROM users WHERE login = ?", login))
-}
-
-func scanUser(row *sql.Row) (*domain.User, error) {
+	row := r.db.QueryRowContext(ctx, "SELECT id, login, password_hash, created_at FROM users WHERE login = ?", login)
 	var user domain.User
 	var createdAt int64
 	if err := row.Scan(&user.ID, &user.Login, &user.PasswordHash, &createdAt); err != nil {
