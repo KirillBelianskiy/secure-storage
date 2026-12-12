@@ -1,9 +1,6 @@
 package domain
 
-import (
-	"errors"
-	"time"
-)
+import "time"
 
 type Session struct {
 	TokenHash string
@@ -13,28 +10,13 @@ type Session struct {
 }
 
 func NewSession(userID int64, tokenHash string, ttl time.Duration) (*Session, error) {
-	if tokenHash == "" {
-		return nil, errors.New("token hash must not be empty")
+	if tokenHash == "" || userID <= 0 || ttl <= 0 {
+		return nil, ErrInvalidSession
 	}
-	if userID <= 0 {
-		return nil, errors.New("invalid user ID")
-	}
-	if ttl <= 0 {
-		return nil, errors.New("session TTL must be positive")
-	}
-
 	now := time.Now().UTC()
-
-	newSession := Session{
-		TokenHash: tokenHash,
-		UserID:    userID,
-		CreatedAt: now,
-		ExpiresAt: now.Add(ttl),
-	}
-
-	return &newSession, nil
+	return &Session{TokenHash: tokenHash, UserID: userID, CreatedAt: now, ExpiresAt: now.Add(ttl)}, nil
 }
 
-func (s Session) isExpired() bool {
-	return !time.Now().UTC().Before(s.ExpiresAt)
+func (s Session) IsExpired(at time.Time) bool {
+	return !at.Before(s.ExpiresAt)
 }

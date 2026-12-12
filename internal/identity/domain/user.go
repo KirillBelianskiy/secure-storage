@@ -1,8 +1,10 @@
 package domain
 
 import (
-	"errors"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type User struct {
@@ -12,18 +14,21 @@ type User struct {
 	CreatedAt    time.Time
 }
 
-func NewUser(login, passwordHash string) (*User, error) {
-	if len(login) < 8 {
-		return nil, errors.New("login must be at least 8 characters long")
+func ValidateLogin(login string) error {
+	count := utf8.RuneCountInString(login)
+	if count < 8 || count > 64 || !utf8.ValidString(login) ||
+		strings.ContainsFunc(login, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return ErrInvalidLogin
 	}
-	if len(passwordHash) == 0 {
-		return nil, errors.New("password hash must not be empty")
-	}
-	newUser := User{
-		Login:        login,
-		PasswordHash: passwordHash,
-		CreatedAt:    time.Now().UTC(),
-	}
+	return nil
+}
 
-	return &newUser, nil
+func NewUser(login, passwordHash string) (*User, error) {
+	if err := ValidateLogin(login); err != nil {
+		return nil, err
+	}
+	if passwordHash == "" {
+		return nil, ErrInvalidPasswordHash
+	}
+	return &User{Login: login, PasswordHash: passwordHash, CreatedAt: time.Now().UTC()}, nil
 }
