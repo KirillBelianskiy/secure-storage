@@ -12,7 +12,7 @@ import (
 
 const (
 	magic         = "SSFC"
-	formatVersion = 1
+	formatVersion = 2
 	prefixSize    = len(magic) + 1 + 4
 	fixedHeader   = 13
 	maxBlockSize  = 16

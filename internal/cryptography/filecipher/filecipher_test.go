@@ -267,3 +267,33 @@ func TestCancelAndCleanup(t *testing.T) {
 	}
 	checkNoTemp(t, dir)
 }
+
+func TestAuthenticatedContainer(t *testing.T) {
+	dir := t.TempDir()
+	src, box, out := dir+"/in", dir+"/box", dir+"/out"
+	putFile(t, src, []byte("payload"))
+	f := FileCipher{}
+	if err := f.EncryptFile(t.Context(), src, box, symmetric.Config{AlgorithmConfig: macGuffin, Mode: modes.CTR}, testKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.DecryptFile(t.Context(), box, out, make([]byte, 16)); !errors.Is(err, ErrAuthentication) {
+		t.Fatal(err)
+	}
+	valid := getFile(t, box)
+	for _, i := range []int{4, prefixSize + fixedHeader, len(valid) - 33, len(valid) - 1} {
+		b := bytes.Clone(valid)
+		b[i] ^= 1
+		if i == 4 {
+			b[i] = 1
+		}
+		putFile(t, box, b)
+		err := f.DecryptFile(t.Context(), box, out, testKey)
+		if err == nil || i != 4 && !errors.Is(err, ErrAuthentication) {
+			t.Fatalf("offset %d: %v", i, err)
+		}
+		if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("published invalid output")
+		}
+		checkNoTemp(t, dir)
+	}
+}

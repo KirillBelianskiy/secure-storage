@@ -65,29 +65,6 @@ func Unpad(data []byte, blockSize int, mode Mode) ([]byte, error) {
 	return data[:offset+usefulLength], nil
 }
 
-func FinalBlock(remainder []byte, blockSize int, mode Mode) ([]byte, error) {
-	if err := validate(blockSize, mode); err != nil {
-		return nil, err
-	}
-
-	if len(remainder) >= blockSize {
-		return nil, errors.New("invalid remainder length")
-	}
-
-	if len(remainder) == 0 && mode == Zeros {
-		return nil, nil
-	}
-
-	block := make([]byte, blockSize)
-	copy(block, remainder)
-
-	if err := fillPadding(block[len(remainder):], mode); err != nil {
-		return nil, err
-	}
-
-	return block, nil
-}
-
 func getUnpaddedLength(lastBlock []byte, mode Mode) (int, error) {
 	if mode == Zeros {
 		length := len(lastBlock)

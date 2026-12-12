@@ -177,16 +177,12 @@ func TestInvalidArguments(t *testing.T) {
 				if _, err := Unpad(nil, tt.size, tt.mode); err == nil {
 					t.Error("Unpad: expected error")
 				}
-
-				if _, err := FinalBlock(nil, tt.size, tt.mode); err == nil {
-					t.Error("FinalBlock: expected error")
-				}
 			},
 		)
 	}
 }
 
-func TestFinalBlock(t *testing.T) {
+func TestPadShortInput(t *testing.T) {
 	tests := []struct {
 		name  string
 		mode  Mode
@@ -241,16 +237,12 @@ func TestFinalBlock(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			original := bytes.Clone(tt.input)
 
-			got, err := FinalBlock(tt.input, 8, tt.mode)
+			got, err := Pad(tt.input, 8, tt.mode)
 			if err != nil || !bytes.Equal(got, tt.want) {
 				t.Fatalf(
-					"FinalBlock = %x, %v; want %x",
+					"Pad = %x, %v; want %x",
 					got, err, tt.want,
 				)
-			}
-
-			if tt.want == nil && got != nil {
-				t.Fatal("expected nil block")
 			}
 
 			if !bytes.Equal(original, tt.input) {
@@ -259,11 +251,6 @@ func TestFinalBlock(t *testing.T) {
 		})
 	}
 
-	for _, n := range []int{8, 9} {
-		if _, err := FinalBlock(make([]byte, n), 8, PKCS7); err == nil {
-			t.Errorf("expected error for remainder length %d", n)
-		}
-	}
 }
 
 func TestPadDoesNotModifyInput(t *testing.T) {

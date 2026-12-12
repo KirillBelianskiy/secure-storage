@@ -43,10 +43,10 @@ func TestWireFormat(t *testing.T) {
 		meta symmetric.Metadata
 		hex  string
 	}{
-		{"RC5", rc5Header(), "5353464301000000200106020000000000000201080801020304050607080000000000000002201010"},
+		{"RC5", rc5Header(), "5353464302000000200106020000000000000201080801020304050607080000000000000002201010"},
 		{"MacGuffin", symmetric.Metadata{Parameters: symmetric.Parameters{Config: symmetric.Config{
 			AlgorithmConfig: symmetric.AlgorithmConfig{Algorithm: symmetric.MacGuffin},
-		}}}, "53534643010000000d02000000000000000000000000"},
+		}}}, "53534643020000000d02000000000000000000000000"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			expected, err := hex.DecodeString(tc.hex)

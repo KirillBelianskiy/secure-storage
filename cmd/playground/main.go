@@ -1,8 +1,15 @@
+// Command playground demonstrates a disposable local round trip.
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 
 	"github.com/KirillBelianskiy/secure-storage/internal/cryptography/filecipher"
 	"github.com/KirillBelianskiy/secure-storage/internal/cryptography/modes"
@@ -11,44 +18,43 @@ import (
 )
 
 func main() {
+	if err := demo(); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("RC5: исходный и восстановленный файлы совпадают")
+}
+
+func demo() error {
+	dir, err := os.MkdirTemp("", "ssfc-demo-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	src, box, dst := filepath.Join(dir, "input"), filepath.Join(dir, "container"), filepath.Join(dir, "output")
+	plain := []byte("Secure Storage")
+	if err := os.WriteFile(src, plain, 0600); err != nil {
+		return err
+	}
+	key := make([]byte, 16)
+	rand.Read(key)
+	cfg := symmetric.Config{
+		AlgorithmConfig: symmetric.AlgorithmConfig{Algorithm: symmetric.RC5, RC5: &symmetric.RC5Params{W: 32, R: 12, B: 16}},
+		Mode:            modes.CBC, Padding: padding.PKCS7,
+	}
 	ctx := context.Background()
-
-	fc, err := filecipher.New(8)
+	var fc filecipher.FileCipher
+	if err := fc.EncryptFile(ctx, src, box, cfg, key); err != nil {
+		return err
+	}
+	if err := fc.DecryptFile(ctx, box, dst, key); err != nil {
+		return err
+	}
+	got, err := os.ReadFile(dst)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-
-	key := []byte("1234567890123456")
-
-	config := symmetric.Config{
-		Algorithm: symmetric.RC5,
-		RC5: &symmetric.RC5Params{
-			W: 32,
-			R: 12,
-			B: 16,
-		},
-		Mode:    modes.CBC,
-		Padding: padding.PKCS7,
+	if !bytes.Equal(plain, got) {
+		return errors.New("round trip failed")
 	}
-
-	err = fc.EncryptFile(
-		ctx,
-		"input.txt",
-		"encrypted.bin",
-		config,
-		key,
-	)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	err = fc.DecryptFile(
-		ctx,
-		"encrypted.bin",
-		"decrypted.txt",
-		key,
-	)
-	if err != nil {
-		log.Fatal(err)
-	}
+	return nil
 }
